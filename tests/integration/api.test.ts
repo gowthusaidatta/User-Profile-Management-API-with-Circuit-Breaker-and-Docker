@@ -1,7 +1,97 @@
 import request from 'supertest';
+import axios from 'axios';
+
+// Mock mysql2/promise to provide a fully functioning in-memory DB during tests
+const mockUsersDb = new Map<string, any>();
+
+const mockExecute = jest.fn(async (sql: string, params?: any[]) => {
+  const normalizedSql = sql.trim().replace(/\s+/g, ' ');
+
+  if (normalizedSql.includes('SELECT') && normalizedSql.includes('FROM users WHERE id = ?')) {
+    const id = params?.[0];
+    const user = mockUsersDb.get(id);
+    return [user ? [user] : [], []];
+  }
+
+  if (normalizedSql.includes('SELECT') && normalizedSql.includes('FROM users WHERE email = ?')) {
+    const email = params?.[0];
+    const user = Array.from(mockUsersDb.values()).find(u => u.email === email);
+    return [user ? [user] : [], []];
+  }
+
+  if (normalizedSql.includes('INSERT INTO users')) {
+    const id = params?.[0];
+    const name = params?.[1];
+    const email = params?.[2];
+    const registrationDate = params?.[3] || new Date();
+    mockUsersDb.set(id, { id, name, email, registrationDate });
+    return [{ affectedRows: 1 }, []];
+  }
+
+  if (normalizedSql.includes('UPDATE users SET')) {
+    const id = params?.[params.length - 1];
+    const user = mockUsersDb.get(id);
+    if (!user) {
+      return [{ affectedRows: 0 }, []];
+    }
+    if (normalizedSql.includes('name = ?') && normalizedSql.includes('email = ?')) {
+      user.name = params?.[0];
+      user.email = params?.[1];
+    } else if (normalizedSql.includes('name = ?')) {
+      user.name = params?.[0];
+    } else if (normalizedSql.includes('email = ?')) {
+      user.email = params?.[0];
+    }
+    return [{ affectedRows: 1 }, []];
+  }
+
+  if (normalizedSql.includes('DELETE FROM users')) {
+    if (params && params.length === 2) {
+      const [email, id] = params;
+      let count = 0;
+      if (mockUsersDb.has(id)) {
+        mockUsersDb.delete(id);
+        count++;
+      }
+      for (const u of mockUsersDb.values()) {
+        if (u.email === email) {
+          mockUsersDb.delete(u.id);
+          count++;
+        }
+      }
+      return [{ affectedRows: count }, []];
+    } else {
+      const id = params?.[0];
+      const existed = mockUsersDb.has(id);
+      mockUsersDb.delete(id);
+      return [{ affectedRows: existed ? 1 : 0 }, []];
+    }
+  }
+
+  return [[], []];
+});
+
+const mockConnection = {
+  ping: jest.fn().mockResolvedValue(true),
+  beginTransaction: jest.fn().mockResolvedValue(undefined),
+  commit: jest.fn().mockResolvedValue(undefined),
+  rollback: jest.fn().mockResolvedValue(undefined),
+  release: jest.fn().mockResolvedValue(undefined),
+  execute: mockExecute,
+};
+
+const mockPool = {
+  getConnection: jest.fn().mockResolvedValue(mockConnection),
+  execute: mockExecute,
+  end: jest.fn().mockResolvedValue(undefined),
+};
+
+jest.mock('mysql2/promise', () => ({
+  createPool: jest.fn(() => mockPool),
+}));
+
 import { app } from '../../src/app';
 import { pool } from '../../src/config/database';
-import axios from 'axios';
 
 jest.mock('axios');
 const mockedAxios = axios as jest.Mocked<typeof axios>;
