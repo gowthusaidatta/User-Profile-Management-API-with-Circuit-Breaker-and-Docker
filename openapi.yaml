@@ -1,0 +1,293 @@
+openapi: 3.0.3
+info:
+  title: Resilient User Profile Management API
+  description: A robust backend API for managing user profiles, integrated with an unreliable external service using Circuit Breaker and Retry resilience patterns.
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080
+    description: Local API server
+paths:
+  /api/users:
+    post:
+      summary: Create a new user profile
+      description: Validates input, persists the user in the database, and returns the created user profile.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: User profile created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: Invalid input payload.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Email unique constraint violation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/users/{id}:
+    get:
+      summary: Retrieve a single user profile
+      description: Returns the user profile matching the unique UUID.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Unique user UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: User profile details retrieved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: Invalid UUID format.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User profile not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      summary: Update an existing user profile
+      description: Updates optional name and/or email fields for the user.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Unique user UUID
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: User profile updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          description: Invalid input payload or UUID format.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User profile not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Updated email already taken.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      summary: Remove a user profile
+      description: Permanently deletes the user profile matching the unique UUID.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Unique user UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: User profile deleted successfully (No content).
+        '400':
+          description: Invalid UUID format.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User profile not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/users/{id}/enriched:
+    get:
+      summary: Retrieve an enriched user profile
+      description: Returns the user profile combined with activity & loyalty data from the remote Enrichment Service. Employs circuit-breaker protection and falls back gracefully to local database records if remote fails.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Unique user UUID
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Enriched user profile details retrieved. Note that the enrichment status can be 'success' or 'unavailable'.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrichedUserResponse'
+        '400':
+          description: Invalid UUID format.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: User profile not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: Internal server error.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  schemas:
+    CreateUserRequest:
+      type: object
+      required:
+        - name
+        - email
+      properties:
+        name:
+          type: string
+          example: Jane Doe
+        email:
+          type: string
+          format: email
+          example: jane.doe@example.com
+    UpdateUserRequest:
+      type: object
+      description: Request body requires at least one of the fields to update.
+      properties:
+        name:
+          type: string
+          example: Jane Miller
+        email:
+          type: string
+          format: email
+          example: jane.miller@example.com
+    UserResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d
+        name:
+          type: string
+          example: Jane Doe
+        email:
+          type: string
+          format: email
+          example: jane.doe@example.com
+        registrationDate:
+          type: string
+          format: date-time
+          example: '2026-07-24T12:00:00.000Z'
+    EnrichedUserResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d
+        name:
+          type: string
+          example: Jane Doe
+        email:
+          type: string
+          format: email
+          example: jane.doe@example.com
+        registrationDate:
+          type: string
+          format: date-time
+          example: '2026-07-24T12:00:00.000Z'
+        enrichedDataStatus:
+          type: string
+          enum: [success, unavailable]
+          example: success
+        enrichedData:
+          type: object
+          nullable: true
+          properties:
+            recentActivity:
+              type: array
+              items:
+                type: string
+              example: ["login", "view_item"]
+            loyaltyScore:
+              type: integer
+              example: 450
+    ErrorResponse:
+      type: object
+      properties:
+        errorCode:
+          type: string
+          example: RESOURCE_NOT_FOUND
+        message:
+          type: string
+          example: User with ID '123' was not found.
+        details:
+          type: array
+          items:
+            type: object
+          example: []
